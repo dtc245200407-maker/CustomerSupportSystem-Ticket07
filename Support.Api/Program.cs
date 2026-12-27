@@ -1,23 +1,28 @@
 using System.Text.Json.Serialization;
+using Microsoft.AspNetCore.SignalR;
+using Support.Api;
 using Support.Contracts;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Cấu hình JSON để Enum hiển thị dạng chữ (New, Assigned, High...) cho dễ đọc trên Postman
 builder.Services.ConfigureHttpJsonOptions(options =>
 {
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
 });
 
+// Đăng ký SignalR
+builder.Services.AddSignalR();
+
 var app = builder.Build();
 
-// Dữ liệu lưu tạm trong bộ nhớ (Tuần 1)
 var tickets = new List<TicketDto>();
 
-// Kiểm tra API hoạt động
-app.MapGet("/", () => Results.Ok(new { Service = "Support.Api", Status = "Running" }));
+app.MapGet("/", () => Results.Ok(new { Service = "Support.Api", Status = "Running", Hub = "/hubs/tickets" }));
 
-// 1. POST /tickets - Tạo yêu cầu hỗ trợ mới
+// Ánh xạ SignalR Hub
+app.MapHub<TicketHub>("/hubs/tickets");
+
+// 1. POST /tickets
 app.MapPost("/tickets", (CreateTicketRequest request) =>
 {
     if (string.IsNullOrWhiteSpace(request.UserId) || string.IsNullOrWhiteSpace(request.Content))
@@ -51,10 +56,10 @@ app.MapPost("/tickets", (CreateTicketRequest request) =>
     return Results.Created($"/tickets/{ticket.Id}", ticket);
 });
 
-// 2. GET /tickets - Tra cứu danh sách yêu cầu
+// 2. GET /tickets
 app.MapGet("/tickets", () => Results.Ok(tickets.OrderByDescending(t => t.CreatedAt)));
 
-// 3. GET /tickets/{id} - Xem chi tiết yêu cầu
+// 3. GET /tickets/{id}
 app.MapGet("/tickets/{id:guid}", (Guid id) =>
 {
     var ticket = tickets.FirstOrDefault(t => t.Id == id);
@@ -65,8 +70,11 @@ app.MapGet("/tickets/{id:guid}", (Guid id) =>
     return Results.Ok(ticket);
 });
 
-// 4. PATCH /tickets/{id}/status - Cập nhật trạng thái / người xử lý và lưu lịch sử
-app.MapPatch("/tickets/{id:guid}/status", (Guid id, UpdateTicketStatusRequest request) =>
+// 4. PATCH /tickets/{id}/status - Cập nhật trạng thái và đẩy thông báo SignalR realtime
+app.MapPatch("/tickets/{id:guid}/status", async (
+    Guid id,
+    UpdateTicketStatusRequest request,
+    IHubContext<TicketHub> hubContext) =>
 {
     var index = tickets.FindIndex(t => t.Id == id);
     if (index == -1)
@@ -95,10 +103,25 @@ app.MapPatch("/tickets/{id:guid}/status", (Guid id, UpdateTicketStatusRequest re
     };
 
     tickets[index] = updatedTicket;
+
+    // Đẩy thông báo realtime tới đúng group của ticket
+    var notification = new TicketStatusChangedNotification(
+        TicketId: id,
+        FromStatus: oldTicket.Status,
+        ToStatus: request.Status,
+        AssignedTo: newAssignedTo,
+        Note: note,
+        ChangedAt: now
+    );
+
+    await hubContext.Clients
+        .Group(TicketHub.GetGroupName(id.ToString()))
+        .SendAsync("TicketStatusChanged", notification);
+
     return Results.Ok(updatedTicket);
 });
 
-// 5. GET /users/{userId}/tickets - Tra cứu danh sách ticket của một người dùng
+// 5. GET /users/{userId}/tickets
 app.MapGet("/users/{userId}/tickets", (string userId) =>
 {
     var userTickets = tickets

@@ -49,3 +49,11 @@ public record UpdateTicketStatusRequest(
 );
 
 public record ApiError(string Code, string Message);
+public record TicketStatusChangedNotification(
+    Guid TicketId,
+    TicketStatus FromStatus,
+    TicketStatus ToStatus,
+    string? AssignedTo,
+    string Note,
+    DateTime ChangedAt
+);
