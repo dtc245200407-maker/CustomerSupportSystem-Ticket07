@@ -131,5 +131,12 @@ app.MapGet("/users/{userId}/tickets", (string userId) =>
 
     return Results.Ok(userTickets);
 });
+// 6. POST /graphql - Truy van linh hoat ticket theo dung truong can lay (Tuan 3 - Chuong 4)
+var graphqlExecutor = new SimpleGraphqlExecutor();
 
+app.MapPost("/graphql", (GraphqlRequest request) =>
+{
+    var (success, payload) = graphqlExecutor.Execute(request.Query, tickets);
+    return success ? Results.Ok(payload) : Results.BadRequest(payload);
+});
 app.Run();
