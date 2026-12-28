@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+option csharp_namespace = "Triage.GrpcService";
+
+package triage;
+
+service TicketTriage {
+  rpc AnalyzeTicket (TriageRequest) returns (TriageReply);
+}
+
+message TriageRequest {
+  string content = 1;
+}
+
+message TriageReply {
+  string suggestedPriority = 1;
+  string assignedTeam = 2;
+  string reason = 3;
+}

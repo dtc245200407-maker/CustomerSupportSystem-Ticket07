@@ -2,4 +2,5 @@
   <Project Path="Support.Api/Support.Api.csproj" />
   <Project Path="Support.Contracts/Support.Contracts.csproj" />
   <Project Path="Support.RealtimeClient/Support.RealtimeClient.csproj" Id="a99a095f-5559-466c-a6fd-3058b352d225" />
+  <Project Path="Triage.GrpcService/Triage.GrpcService.csproj" Id="f97bfd9c-2769-4b0d-9b43-52919d966f56" />
 </Solution>

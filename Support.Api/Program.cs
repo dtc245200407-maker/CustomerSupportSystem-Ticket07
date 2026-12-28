@@ -1,7 +1,9 @@
 using System.Text.Json.Serialization;
+using Grpc.Net.Client;
 using Microsoft.AspNetCore.SignalR;
 using Support.Api;
 using Support.Contracts;
+using Triage.GrpcService;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -23,7 +25,7 @@ app.MapGet("/", () => Results.Ok(new { Service = "Support.Api", Status = "Runnin
 app.MapHub<TicketHub>("/hubs/tickets");
 
 // 1. POST /tickets
-app.MapPost("/tickets", (CreateTicketRequest request) =>
+app.MapPost("/tickets", async (CreateTicketRequest request) =>
 {
     if (string.IsNullOrWhiteSpace(request.UserId) || string.IsNullOrWhiteSpace(request.Content))
     {
@@ -33,19 +35,36 @@ app.MapPost("/tickets", (CreateTicketRequest request) =>
         ));
     }
 
+    using var channel = GrpcChannel.ForAddress("https://localhost:7163");
+    var triageClient = new TicketTriage.TicketTriageClient(channel);
+    var triageResult = await triageClient.AnalyzeTicketAsync(new TriageRequest
+    {
+        Content = request.Content.Trim()
+    });
+
+    var autoAssignedTeam = triageResult.AssignedTeam;
+    var finalPriority = triageResult.SuggestedPriority.ToLowerInvariant() switch
+    {
+        "urgent" or "high" => TicketPriority.High,
+        "medium" => TicketPriority.Medium,
+        "low" => TicketPriority.Low,
+        _ => request.Priority
+    };
+    var triageNote = triageResult.Reason;
+
     var now = DateTime.UtcNow;
     var ticketId = Guid.NewGuid();
     var initialHistory = new List<TicketHistoryDto>
     {
-        new(Guid.NewGuid(), TicketStatus.New, TicketStatus.New, null, "Tao yeu cau ho tro moi", now)
+        new(Guid.NewGuid(), TicketStatus.New, TicketStatus.New, autoAssignedTeam, triageNote, now)
     };
 
     var ticket = new TicketDto(
         Id: ticketId,
         UserId: request.UserId.Trim(),
         Content: request.Content.Trim(),
-        Priority: request.Priority,
-        AssignedTo: null,
+        Priority: finalPriority,
+        AssignedTo: autoAssignedTeam,
         Status: TicketStatus.New,
         CreatedAt: now,
         UpdatedAt: now,
